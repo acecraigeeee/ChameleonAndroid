@@ -6,8 +6,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -135,10 +137,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -234,6 +239,9 @@ fun ChameleonAppRoot() {
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
 
     var snapshots by remember { mutableStateOf(store.loadSnapshots()) }
     var accountStates by remember { mutableStateOf(store.loadAccountStates()) }
@@ -427,6 +435,58 @@ fun ChameleonAppRoot() {
 
     LaunchedEffect(Unit) {
         if (updateRepo.isNotBlank()) checkForUpdates(silentIfUpToDate = true)
+    }
+
+    fun triggerApkInstall(file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            )
+            runCatching { context.startActivity(permIntent) }
+            updateStatus = "Allow \"Install unknown apps\" for Chameleon, then tap Install."
+            scope.launch { snackbarHostState.showSnackbar("Allow Install unknown apps, then tap Install") }
+            return
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val started = runCatching { context.startActivity(installIntent) }.isSuccess
+        if (!started) {
+            updateStatus = "Could not launch installer."
+            scope.launch { snackbarHostState.showSnackbar("Could not launch installer") }
+        }
+    }
+
+    fun startUpdateDownload(update: AppUpdateInfo) {
+        if (isDownloadingUpdate) return
+        if (!update.downloadUrl.lowercase(Locale.US).endsWith(".apk")) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))) }
+            return
+        }
+        isDownloadingUpdate = true
+        downloadedApkFile = null
+        updateDownloadProgress = 0f
+        updateStatus = "Downloading v${update.versionName}..."
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                downloadApkToCache(update.downloadUrl, context) { progress ->
+                    scope.launch(Dispatchers.Main) { updateDownloadProgress = progress }
+                }
+            }
+            isDownloadingUpdate = false
+            result.onSuccess { file ->
+                downloadedApkFile = file
+                updateDownloadProgress = 1f
+                updateStatus = "Downloaded v${update.versionName}. Tap Install."
+            }.onFailure { err ->
+                updateDownloadProgress = null
+                updateStatus = "Download failed: ${err.message}"
+                snackbarHostState.showSnackbar("Download failed: ${err.message}")
+            }
+        }
     }
 
     fun saveSnapshot() {
@@ -725,15 +785,18 @@ fun ChameleonAppRoot() {
                         UpdateAvailableBanner(
                             theme = theme,
                             update = update,
-                            onUpdateClick = {
-                                val opened = runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
-                                }.isSuccess
-                                if (!opened) {
-                                    scope.launch { snackbarHostState.showSnackbar("Could not open download link") }
+                            isDownloading = isDownloadingUpdate,
+                            downloadProgress = updateDownloadProgress,
+                            downloadedReady = downloadedApkFile != null,
+                            onActionClick = {
+                                val file = downloadedApkFile
+                                if (file != null && file.exists()) {
+                                    triggerApkInstall(file)
+                                } else {
+                                    startUpdateDownload(update)
                                 }
                             },
-                            onDismiss = { availableUpdate = null },
+                            onDismiss = { if (!isDownloadingUpdate) availableUpdate = null },
                         )
                     }
                     val showPaceBanner = paceStatus.isTooFast && dismissedWarnAtCount != actionTimestamps.size
@@ -1009,17 +1072,36 @@ fun ChameleonAppRoot() {
                     updateStatus?.let { msg ->
                         Text(msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (isDownloadingUpdate && updateDownloadProgress != null) {
+                        val pct = ((updateDownloadProgress ?: 0f) * 100).toInt().coerceIn(0, 100)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { (updateDownloadProgress ?: 0f).coerceIn(0f, 1f) },
+                                color = theme.primary,
+                                trackColor = colors.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            )
+                            Text("Downloading... $pct%", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     availableUpdate?.let { update ->
+                        val readyFile = downloadedApkFile?.takeIf { it.exists() }
                         OutlinedButton(
                             onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
-                                }
+                                if (readyFile != null) triggerApkInstall(readyFile)
+                                else startUpdateDownload(update)
                             },
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            enabled = !isDownloadingUpdate,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text("Update App to v${update.versionName}")
+                            Text(
+                                when {
+                                    readyFile != null -> "Install v${update.versionName}"
+                                    isDownloadingUpdate -> "Downloading..."
+                                    else -> "Update App to v${update.versionName}"
+                                }
+                            )
                         }
                     }
                     Text(
@@ -1038,7 +1120,10 @@ fun ChameleonAppRoot() {
 private fun UpdateAvailableBanner(
     theme: ChameleonTheme,
     update: AppUpdateInfo,
-    onUpdateClick: () -> Unit,
+    isDownloading: Boolean,
+    downloadProgress: Float?,
+    downloadedReady: Boolean,
+    onActionClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Surface(
@@ -1047,45 +1132,74 @@ private fun UpdateAvailableBanner(
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(theme.primary.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Update available · v${update.versionName}",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (update.notes.isNotBlank()) {
+                Box(
+                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(theme.primary.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        update.notes,
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        when {
+                            downloadedReady -> "Ready to install · v${update.versionName}"
+                            isDownloading -> {
+                                val pct = ((downloadProgress ?: 0f) * 100).toInt().coerceIn(0, 100)
+                                "Downloading v${update.versionName} · $pct%"
+                            }
+                            else -> "Update available · v${update.versionName}"
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!isDownloading && update.notes.isNotBlank()) {
+                        Text(
+                            update.notes,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Button(
+                    onClick = onActionClick,
+                    enabled = !isDownloading,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text(
+                        when {
+                            downloadedReady -> "Install"
+                            isDownloading -> "..."
+                            else -> "Update"
+                        },
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
+                }
+                IconButton(onClick = onDismiss, enabled = !isDownloading, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss update", modifier = Modifier.size(16.dp))
                 }
             }
-            Button(
-                onClick = onUpdateClick,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(34.dp),
-            ) {
-                Text("Update", fontSize = 12.sp, maxLines = 1)
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Dismiss update", modifier = Modifier.size(16.dp))
+            if (isDownloading) {
+                LinearProgressIndicator(
+                    progress = { (downloadProgress ?: 0f).coerceIn(0f, 1f) },
+                    color = theme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp).height(6.dp).clip(CircleShape),
+                )
             }
         }
     }
@@ -1790,4 +1904,45 @@ private fun getDisplayName(context: Context, uri: Uri): String {
         if (c.moveToFirst()) return c.getString(0) ?: ""
     }
     return uri.lastPathSegment ?: ""
+}
+
+private fun downloadApkToCache(
+    urlStr: String,
+    context: Context,
+    onProgress: (Float) -> Unit,
+): Result<File> = runCatching {
+    val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+    val outFile = File(updatesDir, "Chameleon-update.apk")
+    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = true
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        setRequestProperty("Accept", "application/octet-stream")
+    }
+    try {
+        if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+        val total = conn.contentLengthLong
+        var downloaded = 0L
+        var lastReportMs = 0L
+        conn.inputStream.use { input ->
+            FileOutputStream(outFile).use { output ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    output.write(buffer, 0, read)
+                    downloaded += read
+                    val now = System.currentTimeMillis()
+                    if (total > 0 && now - lastReportMs >= 80L) {
+                        lastReportMs = now
+                        onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
+        onProgress(1f)
+        outFile
+    } finally {
+        conn.disconnect()
+    }
 }
