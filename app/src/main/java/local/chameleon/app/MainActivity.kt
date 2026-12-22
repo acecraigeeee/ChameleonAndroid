@@ -404,17 +404,37 @@ fun ChameleonAppRoot() {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val conn = (URL("https://api.github.com/repos/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
+                    // Use releases/latest 302 redirect first to avoid GitHub API 60/hr HTTP 403 rate limits.
+                    val redirectConn = (URL("https://github.com/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "HEAD"
+                        instanceFollowRedirects = false
+                        connectTimeout = 8_000
+                        readTimeout = 8_000
+                        setRequestProperty("User-Agent", "ChameleonAndroid/${BuildConfig.VERSION_NAME}")
+                    }
+                    val location = redirectConn.getHeaderField("Location").orEmpty()
+                    val redirectCode = redirectConn.responseCode
+                    redirectConn.disconnect()
+                    if (redirectCode in 300..399 && location.contains("/releases/tag/")) {
+                        return@runCatching AppUpdateChecker.parseGitHubReleaseRedirect(location, repo, BuildConfig.VERSION_NAME)
+                    }
+
+                    val apiConn = (URL("https://api.github.com/repos/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         connectTimeout = 8_000
                         readTimeout = 8_000
                         setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("User-Agent", "ChameleonAndroid/${BuildConfig.VERSION_NAME}")
                     }
-                    if (conn.responseCode !in 200..299) {
-                        error("HTTP ${conn.responseCode}")
+                    try {
+                        if (apiConn.responseCode !in 200..299) {
+                            error("HTTP ${apiConn.responseCode}")
+                        }
+                        val body = apiConn.inputStream.bufferedReader().use { it.readText() }
+                        AppUpdateChecker.parseGitHubRelease(body, BuildConfig.VERSION_NAME)
+                    } finally {
+                        apiConn.disconnect()
                     }
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    AppUpdateChecker.parseGitHubRelease(body, BuildConfig.VERSION_NAME)
                 }
             }
             checkingUpdate = false

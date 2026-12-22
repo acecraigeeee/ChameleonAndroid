@@ -539,6 +539,17 @@ object AppUpdateChecker {
         )
     }
 
+    fun parseGitHubReleaseRedirect(locationUrl: String, repo: String, currentVersionName: String): AppUpdateInfo? {
+        val tag = locationUrl.trim().substringAfter("/releases/tag/", "").substringBefore('?').substringBefore('/').trim()
+        if (tag.isEmpty() || !isNewerVersion(tag, currentVersionName)) return null
+        val cleanRepo = repo.trim().removePrefix("https://github.com/").trim('/')
+        return AppUpdateInfo(
+            versionName = tag.removePrefix("v").removePrefix("V"),
+            downloadUrl = "https://github.com/$cleanRepo/releases/download/$tag/Chameleon.apk",
+            notes = "Tap Update to download inside the app.",
+        )
+    }
+
     fun isNewerVersion(remote: String, current: String): Boolean {
         val rParts = parseVersionParts(remote)
         val cParts = parseVersionParts(current)

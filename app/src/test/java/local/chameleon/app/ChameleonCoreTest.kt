@@ -68,5 +68,24 @@ class ChameleonCoreTest {
         assertTrue(update!!.downloadUrl.endsWith("Chameleon.apk"))
         assertEquals(null, AppUpdateChecker.parseGitHubRelease(json, "1.1"))
         assertTrue(AppUpdateChecker.isNewerVersion("v1.10", "1.2"))
+
+        val redirect = AppUpdateChecker.parseGitHubReleaseRedirect(
+            "https://github.com/acecraigeeee/ChameleonAndroid/releases/tag/v1.5",
+            "acecraigeeee/ChameleonAndroid",
+            "1.4",
+        )
+        assertEquals("1.5", redirect?.versionName)
+        assertEquals(
+            "https://github.com/acecraigeeee/ChameleonAndroid/releases/download/v1.5/Chameleon.apk",
+            redirect?.downloadUrl,
+        )
+        assertEquals(
+            null,
+            AppUpdateChecker.parseGitHubReleaseRedirect(
+                "https://github.com/acecraigeeee/ChameleonAndroid/releases/tag/v1.4",
+                "acecraigeeee/ChameleonAndroid",
+                "1.4",
+            ),
+        )
     }
 }
