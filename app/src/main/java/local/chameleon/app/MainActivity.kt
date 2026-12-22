@@ -765,6 +765,9 @@ fun ChameleonAppRoot() {
                                     Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save Snapshot")
                                 }
                             }
+                            IconButton(onClick = launchImport) {
+                                Icon(Icons.Rounded.UploadFile, contentDescription = "Import ZIP / JSON")
+                            }
                             IconButton(onClick = { showSettings = true }) {
                                 Icon(Icons.Rounded.Settings, contentDescription = "Settings")
                             }
