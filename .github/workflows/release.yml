@@ -27,12 +27,13 @@ jobs:
           gradle-version: "8.7"
 
       - name: Restore consistent debug keystore
-        if: ${{ secrets.DEBUG_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p ~/.android
-          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > ~/.android/debug.keystore
+          fi
 
       - name: Test and build debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon
