@@ -26,6 +26,14 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      - name: Restore consistent debug keystore
+        if: ${{ secrets.DEBUG_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/.android
+          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+
       - name: Test and build debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon
 
@@ -37,3 +45,4 @@ jobs:
         with:
           files: Chameleon.apk
           generate_release_notes: true
+          make_latest: "true"
