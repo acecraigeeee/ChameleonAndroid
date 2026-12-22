@@ -1645,7 +1645,6 @@ private fun AccountListScreen(
     onDeactivated: (AccountEntry) -> Unit,
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
-    val borderStroke = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1745,7 +1744,6 @@ private fun AccountListScreen(
                         entry = entry,
                         isVip = entry.normalizedUsername in whitelisted,
                         showDates = showDates,
-                        borderStroke = borderStroke,
                         onInspect = { onInspect(entry) },
                         onOpen = { onOpen(entry) },
                         onCopy = { onCopy(entry) },
@@ -1766,7 +1764,6 @@ private fun AccountListRow(
     entry: AccountEntry,
     isVip: Boolean,
     showDates: Boolean,
-    borderStroke: BorderStroke,
     onInspect: () -> Unit,
     onOpen: () -> Unit,
     onCopy: () -> Unit,
