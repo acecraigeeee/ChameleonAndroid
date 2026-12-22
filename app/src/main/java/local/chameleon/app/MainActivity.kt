@@ -235,7 +235,9 @@ fun ChameleonAppRoot() {
         mutableStateOf(prefs.getString("serverUrl", "http://127.0.0.1:8787") ?: "http://127.0.0.1:8787")
     }
     var updateRepo by remember {
-        mutableStateOf(prefs.getString("updateRepo", "") ?: "")
+        mutableStateOf(
+            prefs.getString("updateRepo", "acecraigeeee/ChameleonAndroid") ?: "acecraigeeee/ChameleonAndroid"
+        )
     }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
