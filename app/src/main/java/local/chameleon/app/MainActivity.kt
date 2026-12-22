@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -130,7 +129,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,13 +139,11 @@ import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.abs
 
 enum class ChameleonTheme(val title: String, val primary: Color, val secondary: Color) {
@@ -230,10 +226,6 @@ fun ChameleonAppRoot() {
     var copyWithAt by remember { mutableStateOf(prefs.getBoolean("copyWithAt", false)) }
     var showDates by remember { mutableStateOf(prefs.getBoolean("showDates", true)) }
     val dailyGoal by remember { mutableIntStateOf(prefs.getInt("dailyGoal", 30)) }
-    var proPlan by remember { mutableStateOf(prefs.getString("proPlan", "") ?: "") }
-    var serverUrl by remember {
-        mutableStateOf(prefs.getString("serverUrl", "http://127.0.0.1:8787") ?: "http://127.0.0.1:8787")
-    }
     var updateRepo by remember {
         mutableStateOf(
             prefs.getString("updateRepo", "acecraigeeee/ChameleonAndroid") ?: "acecraigeeee/ChameleonAndroid"
@@ -242,15 +234,6 @@ fun ChameleonAppRoot() {
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
-    val chameleonId = remember {
-        val existing = prefs.getString("chameleonId", "") ?: ""
-        if (existing.isNotEmpty()) existing else {
-            val raw = UUID.randomUUID().toString().replace("-", "").uppercase(Locale.US)
-            val created = "CHM-${raw.take(4)}-${raw.drop(4).take(4)}"
-            prefs.edit().putString("chameleonId", created).apply()
-            created
-        }
-    }
 
     var snapshots by remember { mutableStateOf(store.loadSnapshots()) }
     var accountStates by remember { mutableStateOf(store.loadAccountStates()) }
@@ -266,7 +249,6 @@ fun ChameleonAppRoot() {
     var sortOrder by remember { mutableStateOf(AccountSortOrder.NAME_AZ) }
     var searchQuery by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
-    var showProSheet by remember { mutableStateOf(false) }
     var inspectedEntry by remember { mutableStateOf<AccountEntry?>(null) }
 
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
@@ -650,21 +632,6 @@ fun ChameleonAppRoot() {
                                 modifier = Modifier.padding(vertical = 1.dp),
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                showProSheet = true
-                            },
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text(
-                                if (proPlan.isEmpty()) "Upgrade to Pro (₱99/wk)" else "Pro: $proPlan",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
             },
@@ -965,27 +932,6 @@ fun ChameleonAppRoot() {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                copyText(context, chameleonId)
-                                scope.launch { snackbarHostState.showSnackbar("Copied Chameleon ID") }
-                            },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Chameleon ID", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(chameleonId, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            }
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy ID", modifier = Modifier.size(18.dp))
-                        }
-                    }
 
                     Text("Appearance", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     FlowRow(
@@ -1045,17 +991,6 @@ fun ChameleonAppRoot() {
                             prefs.edit().putBoolean("showDates", it).apply()
                         })
                     }
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = {
-                            serverUrl = it
-                            prefs.edit().putString("serverUrl", it).apply()
-                        },
-                        label = { Text("PayMongo Server URL") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     HorizontalDivider(color = colors.outlineVariant)
                     Text("App Updates (GitHub Releases)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(
@@ -1107,20 +1042,6 @@ fun ChameleonAppRoot() {
                     Spacer(Modifier.height(10.dp))
                 }
             }
-        }
-
-        if (showProSheet) {
-            PayMongoProSheet(
-                theme = theme,
-                serverUrl = serverUrl,
-                chameleonId = chameleonId,
-                activePlan = proPlan,
-                onActivated = { plan ->
-                    proPlan = plan
-                    prefs.edit().putString("proPlan", plan).apply()
-                },
-                onDismiss = { showProSheet = false },
-            )
         }
     }
 }
@@ -1860,144 +1781,6 @@ private fun AccountListRow(
                     }
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PayMongoProSheet(
-    theme: ChameleonTheme,
-    serverUrl: String,
-    chameleonId: String,
-    activePlan: String,
-    onActivated: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var weekly by remember { mutableStateOf(false) }
-    var keyInput by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf<String?>(null) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Chameleon Pro (PayMongo)", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("GCash · Maya · QRPh · Card", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .border(2.dp, if (weekly) theme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                        .clickable { weekly = true },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Weekly", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text("₱99 / wk", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = theme.primary, maxLines = 1)
-                    }
-                }
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .border(2.dp, if (!weekly) theme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                        .clickable { weekly = false },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Monthly · Best", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("₱199 / mo", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = theme.primary, maxLines = 1)
-                    }
-                }
-            }
-
-            Button(
-                onClick = {
-                    scope.launch {
-                        status = "Opening PayMongo checkout..."
-                        val urlStr = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val conn = (URL("${serverUrl.trimEnd('/')}/api/checkout").openConnection() as HttpURLConnection).apply {
-                                    requestMethod = "POST"
-                                    doOutput = true
-                                    setRequestProperty("Content-Type", "application/json")
-                                }
-                                val body = JSONObject().put("plan", if (weekly) "weekly" else "monthly").put("chameleonId", chameleonId).toString()
-                                conn.outputStream.use { it.write(body.toByteArray()) }
-                                val resp = conn.inputStream.bufferedReader().readText()
-                                JSONObject(resp).optString("checkoutUrl", "")
-                            }.getOrNull()
-                        }
-                        if (!urlStr.isNullOrBlank()) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(urlStr))) }
-                            status = "Complete payment in browser, then paste your license key below."
-                        } else {
-                            status = "Could not reach PayMongo server at $serverUrl"
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(if (weekly) "Pay ₱99 / 1 week" else "Pay ₱199 / 1 month")
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            OutlinedTextField(
-                value = keyInput,
-                onValueChange = { keyInput = it },
-                label = { Text("License Key") },
-                placeholder = { Text("CHM-XXXX-XXXX-XXXX") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        val active = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val conn = (URL("${serverUrl.trimEnd('/')}/api/verify").openConnection() as HttpURLConnection).apply {
-                                    requestMethod = "POST"
-                                    doOutput = true
-                                    setRequestProperty("Content-Type", "application/json")
-                                }
-                                conn.outputStream.use { it.write(JSONObject().put("licenseKey", keyInput.trim()).toString().toByteArray()) }
-                                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                                if (json.optBoolean("active")) json.optString("planName", "Pro") else null
-                            }.getOrNull()
-                        }
-                        if (active != null) {
-                            onActivated(active)
-                            status = "Activated: $active"
-                        } else {
-                            status = "Invalid or expired license key."
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text("Activate License")
-            }
-            if (activePlan.isNotEmpty()) Text("Active: $activePlan", color = AccentGreen, fontWeight = FontWeight.SemiBold)
-            status?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Spacer(Modifier.height(10.dp))
         }
     }
 }
