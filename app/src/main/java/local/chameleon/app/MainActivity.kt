@@ -992,23 +992,11 @@ fun ChameleonAppRoot() {
                         })
                     }
                     HorizontalDivider(color = colors.outlineVariant)
-                    Text("App Updates (GitHub Releases)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("App Updates", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(
                         "Installed version: v${BuildConfig.VERSION_NAME}",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = updateRepo,
-                        onValueChange = {
-                            updateRepo = it
-                            prefs.edit().putString("updateRepo", it).apply()
-                        },
-                        label = { Text("GitHub Repo (owner/repo)") },
-                        placeholder = { Text("e.g. myuser/ChameleonAndroid") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
                     )
                     Button(
                         onClick = { checkForUpdates(silentIfUpToDate = false) },
