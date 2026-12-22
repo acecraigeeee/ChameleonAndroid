@@ -1932,12 +1932,14 @@ private fun downloadApkToCache(
     onProgress: (Float) -> Unit,
 ): Result<File> = runCatching {
     val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+    val tmpFile = File(updatesDir, "Chameleon-update.apk.part")
     val outFile = File(updatesDir, "Chameleon-update.apk")
     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = true
         connectTimeout = 15_000
         readTimeout = 30_000
         setRequestProperty("Accept", "application/octet-stream")
+        setRequestProperty("User-Agent", "ChameleonAndroid/${BuildConfig.VERSION_NAME}")
     }
     try {
         if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
@@ -1945,7 +1947,7 @@ private fun downloadApkToCache(
         var downloaded = 0L
         var lastReportMs = 0L
         conn.inputStream.use { input ->
-            FileOutputStream(outFile).use { output ->
+            FileOutputStream(tmpFile).use { output ->
                 val buffer = ByteArray(16 * 1024)
                 while (true) {
                     val read = input.read(buffer)
@@ -1960,6 +1962,12 @@ private fun downloadApkToCache(
                 }
             }
         }
+        if (total > 0 && downloaded != total) {
+            tmpFile.delete()
+            error("Incomplete download ($downloaded / $total bytes)")
+        }
+        if (outFile.exists()) outFile.delete()
+        if (!tmpFile.renameTo(outFile)) error("Could not finalize downloaded APK")
         onProgress(1f)
         outFile
     } finally {
