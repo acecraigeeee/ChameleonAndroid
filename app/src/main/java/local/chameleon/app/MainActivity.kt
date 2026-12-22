@@ -471,7 +471,8 @@ fun ChameleonAppRoot() {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = ClipData.newRawUri("apk", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val started = runCatching { context.startActivity(installIntent) }.isSuccess
         if (!started) {
@@ -1965,6 +1966,12 @@ private fun downloadApkToCache(
         if (total > 0 && downloaded != total) {
             tmpFile.delete()
             error("Incomplete download ($downloaded / $total bytes)")
+        }
+        // Verify valid APK archive before handing off to Android package installer.
+        val archiveInfo = context.packageManager.getPackageArchiveInfo(tmpFile.absolutePath, 0)
+        if (archiveInfo == null || archiveInfo.packageName != context.packageName) {
+            tmpFile.delete()
+            error("Downloaded file is not a valid Chameleon APK")
         }
         if (outFile.exists()) outFile.delete()
         if (!tmpFile.renameTo(outFile)) error("Could not finalize downloaded APK")
